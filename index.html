@@ -20,7 +20,7 @@
   form-action 'none'">
 <!-- Sentry — алдааны хяналт (бусад script-ийн өмнө) -->
 <script>
-window.HB_VERSION='v1.8.6';   // sw.js VERSION-тэй ижил байх ёстой; Sentry release-д ашиглагдана
+window.HB_VERSION='v1.8.7';   // sw.js VERSION-тэй ижил байх ёстой; Sentry release-д ашиглагдана
 window.sentryOnLoad = function () {
   Sentry.init({
     environment: (location.hostname === 'localhost') ? 'development' : 'production',
@@ -2356,7 +2356,23 @@ function loadLocal(){
   migrate();
 }
 /* Хуучин загвар (tariff тоо) → шинэ (tariffs түүх) руу шилжүүлэх */
+const DATE_KEYS=['date','dueDate','next','due','birth','lastPaid','balDate','paidDate','boughtDate','idate','month'];
+const NUM_KEYS=['amount','value','total','monthly','principal','rate','partAmount','perPack','packs','perDay'];
+/* Drive/импорт/нөөцөөс ирсэн огноо ба тоон талбарт HTML тэмдэгт орж ирэхээс сэргийлнэ (өгөгдлийг устгахгүй, зөвхөн аюултай тэмдэгт хасна) */
+function sanitizeFields(){
+  const KEYS=['meters','readings','notes','fixedItems','payments','income','variable','vehicles','repairs','members','treatments',
+              'loans','savings','reminders','recurring','balances','meds','vehObligations','vehFines','debts'];
+  const clean=o=>{
+    if(!o||typeof o!=='object')return;
+    DATE_KEYS.forEach(k=>{ if(typeof o[k]==='string' && /[<>"'&`\\]/.test(o[k])) o[k]=o[k].replace(/[<>"'&`\\]/g,''); });
+    NUM_KEYS.forEach(k=>{ if(o[k]!=null && typeof o[k]!=='number'){ const n=parseFloat(o[k]); o[k]=isFinite(n)?n:0; } });
+    if(Array.isArray(o.remindDays)) o.remindDays=o.remindDays.map(Number).filter(isFinite);
+    if(Array.isArray(o.pays)) o.pays.forEach(clean);
+  };
+  KEYS.forEach(k=>(data[k]||[]).forEach(clean));
+}
 function migrate(){
+  sanitizeFields();
   (data.meters||[]).forEach(m=>{
     if(!m.tariffs){ m.tariffs = (m.tariff!=null)?[{date:'2000-01-01',price:m.tariff}]:[]; }
   });
@@ -2477,7 +2493,7 @@ function openReadingModal(preMeterId, editId){
   if(data.meters.length===0){ toast('Эхлээд тоолуур нэмнэ үү'); openMeterModal(); return; }
   editingReadingId=editId||null;
   const sel=document.getElementById('rd-meter');
-  sel.innerHTML=data.meters.map(m=>`<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+  sel.innerHTML=data.meters.map(m=>`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
   if(editingReadingId){
     const r=data.readings.find(x=>x.id===editingReadingId);
     document.getElementById('rd-modal-title').textContent='Заалт засах';
@@ -2582,8 +2598,8 @@ function openHistory(meterId){
       const prev=pos>0?all[pos-1]:null;
       const label=prev?`<span class="hsub num">(зөрүү ${fmt(r.value-prev.value)} ${escapeHtml(m.unit||'')})</span>`:`<span class="hsub">эхлэлийн заалт</span>`;
       return `<div class="hist-row">
-        <span class="hd num">${r.date}</span>
-        <span class="hmain"><b class="num">${r.value}</b> ${label}</span>
+        <span class="hd num">${escapeHtml(r.date)}</span>
+        <span class="hmain"><b class="num">${escapeHtml(r.value)}</b> ${label}</span>
         <span class="hacts">
           <button type="button" class="ic" onclick="openReadingModal(null,'${jsq(r.id)}')" aria-label="Заалт засах"><i class="ti ti-pencil"></i></button>
           <button type="button" class="ic" onclick="deleteReading('${jsq(r.id)}')" aria-label="Заалт устгах"><i class="ti ti-trash"></i></button>
@@ -2599,7 +2615,7 @@ function renderNotes(meterId){
   const wrap=document.getElementById('hist-notes');
   if(ns.length===0){ wrap.innerHTML='<div class="empty-line">Тэмдэглэгээ алга</div>'; return; }
   wrap.innerHTML=ns.map(n=>`<div class="hist-row">
-    <span class="hd num">${n.date}</span>
+    <span class="hd num">${escapeHtml(n.date)}</span>
     <span class="hmain">${escapeHtml(n.text)}</span>
     <span class="hacts"><button type="button" class="ic" onclick="deleteNote('${jsq(n.id)}')" aria-label="Тэмдэглэгээ устгах"><i class="ti ti-trash"></i></button></span>
   </div>`).join('');
@@ -2754,7 +2770,7 @@ function openRecurModal(editId){
   editingRecurId=editId||null;
   const g=id=>document.getElementById(id);
   const catSel=g('rc-cat');
-  catSel.innerHTML=data.categories.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')
+  catSel.innerHTML=data.categories.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')
     || '<option value="">— ангилал алга —</option>';
   const delWrap=g('rc-delete-wrap');
   if(editingRecurId){
@@ -2952,7 +2968,7 @@ function openPayModal(itemId){
   // 2. Дүн
   h+=`<div class="field"><label for="pay-amount">Энэ сарын дүн (₮)</label>
     <input type="number" min="0" id="pay-amount" inputmode="decimal" value="${amt||''}" placeholder="Нэхэмжлэлээс бичнэ"
-    onchange="setMonthAmount('${it.id}',this.value)"></div>`;
+    onchange="setMonthAmount('${jsq(it.id)}',this.value)"></div>`;
 
   // 3. Төлөх
   if(it.payMode==='bank'){
@@ -3426,8 +3442,8 @@ function renderReminders(){
         <span class="rm-title">${escapeHtml(r.title)}</span>
         ${badge}
       </div>
-      <div class="rm-when num">${r.date||''}${r.note?' · '+escapeHtml(r.note):''}</div>
-      <div class="rm-days-info">Сануулах: ${(r.remindDays||[]).join(', ')} хоногийн өмнө</div>
+      <div class="rm-when num">${escapeHtml(r.date||'')}${r.note?' · '+escapeHtml(r.note):''}</div>
+      <div class="rm-days-info">Сануулах: ${escapeHtml((r.remindDays||[]).join(', '))} хоногийн өмнө</div>
       ${r.calEvents&&r.calEvents.length?'<div class="rm-cal on"><i class="ti ti-calendar-check"></i> Календарьт нэмэгдсэн</div>':''}
       <div class="fin-actions">
         <button class="btn" onclick="addToCalendar('${jsq(r.id)}')"><i class="ti ti-calendar-plus"></i> Календарьт нэмэх</button>
@@ -3505,13 +3521,18 @@ async function addToCalendar(id){
   if(!accessToken){ toast('Эхлээд нэвтэрнэ үү'); return; }
   toast('Календарьт нэмж байна...');
   // Хуучин event-ууд байвал эхлээд устгах (давхцахгүйн тулд)
+  const keepIds=[];   // устгаж чадаагүй event — алдахгүй, дараагийн удаа дахин устгана
   if(r.calEvents&&r.calEvents.length){
     for(const eid of r.calEvents){
-      try{ await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eid}`,
-        {method:'DELETE',headers:{Authorization:'Bearer '+accessToken}}); }catch(e){console.warn('HomeBook алдаа:',e); if(window.Sentry) Sentry.captureException(e);;}
+      try{
+        const dr=await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eid)}`,
+          {method:'DELETE',headers:{Authorization:'Bearer '+accessToken}});
+        if(!dr.ok && dr.status!==404 && dr.status!==410) keepIds.push(eid);   // 404/410 = аль хэдийн устсан
+      }catch(e){ keepIds.push(eid); console.warn('HomeBook алдаа:',e); if(window.Sentry) Sentry.captureException(e); }
     }
+    if(keepIds.length) toast(keepIds.length+' хуучин event устгагдсангүй — дараа дахин оролдоно','warn');
   }
-  const newIds=[];
+  const newIds=keepIds.slice();
   try{
     for(const d of (r.remindDays||[])){
       const remindDate=dateMinusDays(r.date, d);
@@ -3607,7 +3628,7 @@ function renderFinance(){
             <button type="button" class="ic" onclick="deleteLoan('${jsq(l.id)}')" aria-label="Зээл устгах"><i class="ti ti-trash"></i></button></span></div>
           <div class="progress"><div class="fill" style="width:${pct}%"></div></div>
           <div class="fin-line"><b class="num">${paid}/${parts}</b> хэсэг төлөгдсөн · Үлдсэн: <b class="num">${fmt(remain)}₮</b></div>
-          ${l.next&&!done?`<div class="fin-line">Дараагийн төлөлт: <b class="num">${l.next}</b> (${fmt(l.partAmount)}₮)</div>`:''}
+          ${l.next&&!done?`<div class="fin-line">Дараагийн төлөлт: <b class="num">${escapeHtml(l.next)}</b> (${fmt(l.partAmount)}₮)</div>`:''}
           ${done?'<div class="fin-line" style="color:var(--success)">✓ Төлж дууссан</div>':
             `<div class="fin-actions"><button class="btn acc" onclick="payPart('${jsq(l.id)}')"><i class="ti ti-check"></i> Хэсэг төлсөн</button>${(l.pays&&l.pays.length)?`<button class="btn" onclick="undoLoanPay('${jsq(l.id)}')"><i class="ti ti-arrow-back-up"></i> Буцаах</button>`:''}</div>`}
           ${done&&l.pays&&l.pays.length?`<div class="fin-actions"><button class="btn" onclick="undoLoanPay('${jsq(l.id)}')"><i class="ti ti-arrow-back-up"></i> Сүүлийн төлөлтийг буцаах</button></div>`:''}
@@ -3625,14 +3646,14 @@ function renderFinance(){
               return `${tot>0?`<div class="progress"><div class="fill" style="width:${pct}%"></div></div>`:''}
               <div class="fin-line">Үндсэн үлдэгдэл: <b class="num">${fmt(l.principal)}₮</b>${tot>0?` / ${fmt(tot)}₮ (${pct}% төлөгдсөн)`:''}
                 <button type="button" class="ic" style="vertical-align:middle" onclick="syncLoanPrincipal('${jsq(l.id)}')" aria-label="Банкны дүнгээр шинэчлэх" title="Банкны дүнгээр шинэчлэх"><i class="ti ti-refresh"></i></button></div>
-              <div class="fin-line ln-split">${l.monthly?'Сарын төлбөр: '+fmt(l.monthly)+'₮ · ':''}${l.rate?'Хүү '+l.rate+'% ('+(l.rateUnit==='year'?'жилийн':'сарын')+')':'Хүү оруулаагүй'} · сүүлийн гүйлгээ ${l.balDate||''}${(l.pays||[]).slice(loanSyncIdx(l)).some(p=>p.principalPart!=null)?', дараа нь тооцоолсон':''}</div>`; })()
+              <div class="fin-line ln-split">${l.monthly?'Сарын төлбөр: '+fmt(l.monthly)+'₮ · ':''}${l.rate?'Хүү '+escapeHtml(l.rate)+'% ('+(l.rateUnit==='year'?'жилийн':'сарын')+')':'Хүү оруулаагүй'} · сүүлийн гүйлгээ ${escapeHtml(l.balDate||'')}${(l.pays||[]).slice(loanSyncIdx(l)).some(p=>p.principalPart!=null)?', дараа нь тооцоолсон':''}</div>`; })()
             :`<div class="fin-line">${_lpaid?'<span style="color:var(--success)">✓ Төлсөн</span> · ':''}Нийт: <b class="num">${fmt(l.total||0)}₮</b>${l.monthly?' · Сарын төлбөр: <b class="num">'+fmt(l.monthly)+'₮</b>':''}</div>
               <div class="fin-actions"><button class="btn" onclick="openLoanBank('${jsq(l.id)}')"><i class="ti ti-building-bank"></i> Банкны мэдээлэл оруулах</button></div>
               <div class="fin-line ln-split">Оруулсны дараа төлөх бүрт үндсэн үлдэгдэл банк шиг буурна.</div>`}
-          ${!_lpaid&&l.next?`<div class="fin-line" style="color:var(--warn-fg,#b45309)"><i class="ti ti-calendar-due"></i> Дараагийн төлөлт: <b class="num">${l.next}</b>${l.monthly?' ('+fmt(l.monthly)+'₮)':''}</div>`:''}
-          ${(l.pays&&l.pays.length)?(()=>{ const lp=l.pays[l.pays.length-1]; return `<div class="fin-line" style="color:var(--text-muted)">Сүүлд төлсөн: ${lp.date} · ${fmt(lp.amount||0)}₮${lp.principalPart!=null?' (үндсэн '+fmt(lp.principalPart)+' + хүү '+fmt(lp.interest||0)+')':''} <button type="button" class="ic" style="vertical-align:middle" onclick="undoLoanPay('${jsq(l.id)}')" aria-label="Сүүлийн төлөлтийг буцаах" title="Буцаах"><i class="ti ti-arrow-back-up"></i></button></div>`; })()
-            :(l.lastPaid?`<div class="fin-line" style="color:var(--text-muted)">Сүүлд төлсөн: ${l.lastPaid}</div>`:'')}
-          ${l.due?`<div class="fin-line">Дуусах: <b class="num">${l.due}</b></div>`:''}
+          ${!_lpaid&&l.next?`<div class="fin-line" style="color:var(--warn-fg,#b45309)"><i class="ti ti-calendar-due"></i> Дараагийн төлөлт: <b class="num">${escapeHtml(l.next)}</b>${l.monthly?' ('+fmt(l.monthly)+'₮)':''}</div>`:''}
+          ${(l.pays&&l.pays.length)?(()=>{ const lp=l.pays[l.pays.length-1]; return `<div class="fin-line" style="color:var(--text-muted)">Сүүлд төлсөн: ${escapeHtml(lp.date)} · ${fmt(lp.amount||0)}₮${lp.principalPart!=null?' (үндсэн '+fmt(lp.principalPart)+' + хүү '+fmt(lp.interest||0)+')':''} <button type="button" class="ic" style="vertical-align:middle" onclick="undoLoanPay('${jsq(l.id)}')" aria-label="Сүүлийн төлөлтийг буцаах" title="Буцаах"><i class="ti ti-arrow-back-up"></i></button></div>`; })()
+            :(l.lastPaid?`<div class="fin-line" style="color:var(--text-muted)">Сүүлд төлсөн: ${escapeHtml(l.lastPaid)}</div>`:'')}
+          ${l.due?`<div class="fin-line">Дуусах: <b class="num">${escapeHtml(l.due)}</b></div>`:''}
         </div>`;
       }
     }).join('');
@@ -3669,7 +3690,7 @@ function renderFinance(){
       <span class="bal-m">${fxMonthLabel(m)}</span>
       <input class="rec-input" type="number" min="0" inputmode="decimal" placeholder="үлдэгдэл"
         value="${b&&b.actual!=null?b.actual:''}" aria-label="${fxMonthLabel(m)} — дансны үлдэгдэл"
-        onchange="saveBalanceFor('${m}',this.value)">
+        onchange="saveBalanceFor('${jsq(m)}',this.value)">
       ${dTxt}
       <button type="button" class="ic" onclick="deleteBalanceFor('${jsq(m)}')" aria-label="Устгах" title="Энэ саруудыг устгах" style="margin-left:auto;flex-shrink:0"><i class="ti ti-x"></i></button>
     </div>`;
@@ -4065,7 +4086,7 @@ function renderHealth(){
       <div class="veh-head">
         <div class="veh-icon mem-icon"><i class="ti ti-user-heart"></i></div>
         <div style="flex:1"><div class="veh-title">${escapeHtml(mb.name)}</div>
-          <div class="veh-sub">${mb.birth?'Төрсөн: '+mb.birth:''}${mb.note?(mb.birth?' · ':'')+escapeHtml(mb.note):''}</div></div>
+          <div class="veh-sub">${mb.birth?'Төрсөн: '+escapeHtml(mb.birth):''}${mb.note?(mb.birth?' · ':'')+escapeHtml(mb.note):''}</div></div>
         <span class="card-actions">
           ${_ml.length>1?`<button type="button" class="ic" onclick="moveMember('${jsq(mb.id)}',-1)" aria-label="Дээш зөөх"${_idx===0?' disabled style="opacity:.3"':''}><i class="ti ti-arrow-up"></i></button>
           <button type="button" class="ic" onclick="moveMember('${jsq(mb.id)}',1)" aria-label="Доош зөөх"${_idx===_ml.length-1?' disabled style="opacity:.3"':''}><i class="ti ti-arrow-down"></i></button>`:''}
@@ -4075,7 +4096,7 @@ function renderHealth(){
       </div>
       <div class="veh-total"><span class="l">Нийт зардал (${ts.length} эмчилгээ)</span><span class="v num">${fmt(total)}₮</span></div>
       ${ts.length?ts.slice(0,3).map(t=>`<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0">
-        <span><span class="num" style="color:var(--text-2)">${t.date}</span> · ${escapeHtml(t.desc||'')}</span>
+        <span><span class="num" style="color:var(--text-2)">${escapeHtml(t.date)}</span> · ${escapeHtml(t.desc||'')}</span>
         <span class="num" style="font-weight:500">${fmt(t.amount)}₮</span></div>`).join(''):'<div class="veh-empty">Эмчилгээ хараахан алга</div>'}
       ${ts.length>3?`<div style="font-size:12px;color:var(--text-muted);padding:2px 0 6px">+${ts.length-3} эмчилгээ...</div>`:''}
       ${medBlock}
@@ -4181,7 +4202,7 @@ function openTreatModal(editId){
   if(tms){
     if(editingTreatId){ tmw.style.display='none'; }
     else{
-      tms.innerHTML=sortedMembers().map(mb=>`<option value="${mb.id}">${escapeHtml(mb.name)}</option>`).join('');
+      tms.innerHTML=sortedMembers().map(mb=>`<option value="${escapeHtml(mb.id)}">${escapeHtml(mb.name)}</option>`).join('');
       tms.value=treatMemberId||(data.members[0]&&data.members[0].id)||'';
       tmw.style.display=data.members.length>1?'':'none';
     }
@@ -4233,7 +4254,7 @@ function buildVehObligBlock(vid){
   const groupOf=t=>(t==='Машины даатгал'||t==='Жолоочийн даатгал')?'Даатгал':'Улсын';
   const oneOb=x=>{ const {o,st}=x;
     return `<div class="med-row"><div class="med-info"><span class="med-name">${escapeHtml(o.type)}</span>`+
-      `<span class="med-sub num">${o.amount?fmt(o.amount)+'₮ · ':''}${o.dueDate||''}${o.note?' · '+escapeHtml(o.note):''}</span></div>`+
+      `<span class="med-sub num">${o.amount?fmt(o.amount)+'₮ · ':''}${escapeHtml(o.dueDate||'')}${o.note?' · '+escapeHtml(o.note):''}</span></div>`+
       `<span class="med-stat ${st.cls}">${st.txt}</span>`+
       `<span class="card-actions">`+
       `<button type="button" class="ic" onclick="toggleObligPaid('${jsq(o.id)}')" aria-label="Төлсөн"><i class="ti ti-${o.paid?'circle-check':'circle'}"></i></button>`+
@@ -4243,7 +4264,7 @@ function buildVehObligBlock(vid){
   const grp=g=>{ const items=obs.filter(x=>groupOf(x.o.type)===g); return items.length?`<div class="med-grp">${g}</div>`+items.map(oneOb).join(''):''; };
   let finesHtml='';
   if(fines.length){
-    finesHtml='<div class="med-grp">Торгууль</div>'+fines.map(f=>`<div class="med-row"><div class="med-info"><span class="med-name num">${fmt(f.amount)}₮</span><span class="med-sub num">${f.date||''}</span></div>`+
+    finesHtml='<div class="med-grp">Торгууль</div>'+fines.map(f=>`<div class="med-row"><div class="med-info"><span class="med-name num">${fmt(f.amount)}₮</span><span class="med-sub num">${escapeHtml(f.date||'')}</span></div>`+
       `<span class="med-stat ${f.paid?'md-green':'md-red'}">${f.paid?'төлсөн':'төлөөгүй'}</span>`+
       `<span class="card-actions"><button type="button" class="ic" onclick="toggleFinePaid('${jsq(f.id)}')" aria-label="Төлсөн"><i class="ti ti-${f.paid?'circle-check':'circle'}"></i></button>`+
       `<button type="button" class="ic" onclick="openFineModal('${jsq(vid)}','${jsq(f.id)}')" aria-label="Засах"><i class="ti ti-pencil"></i></button>`+
@@ -4360,7 +4381,7 @@ function renderVehicles(){
       </div>
       <div class="veh-total"><span class="l">Нийт зардал</span><span class="v num">${fmt(total)}₮</span></div>
       ${reps.length?reps.slice(0,3).map(r=>`<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0">
-        <span><span class="num" style="color:var(--text-2)">${r.date}</span> · ${escapeHtml(r.desc||'')}</span>
+        <span><span class="num" style="color:var(--text-2)">${escapeHtml(r.date)}</span> · ${escapeHtml(r.desc||'')}</span>
         <span class="num" style="font-weight:500">${fmt(r.amount)}₮</span></div>`).join(''):'<div class="veh-empty">Засвар хараахан алга</div>'}
       ${reps.length>3?`<div style="font-size:12px;color:var(--text-muted);padding:2px 0 6px">+${reps.length-3} засвар...</div>`:''}
       ${obligBlock}
@@ -4433,7 +4454,7 @@ function openRepairsModal(vehicleId){
   if(reps.length===0){ wrap.innerHTML='<div class="empty-line">Засвар алга</div>'; }
   else{
     wrap.innerHTML=reps.map(r=>`<div class="hist-row">
-      <span class="hd num">${r.date}</span>
+      <span class="hd num">${escapeHtml(r.date)}</span>
       <span class="hmain">${escapeHtml(r.desc||'')} <span class="hsub num">${fmt(r.amount)}₮</span></span>
       <span class="hacts">
         <button type="button" class="ic" onclick="openRepairModal('${jsq(r.id)}')" aria-label="Засвар засах"><i class="ti ti-pencil"></i></button>
@@ -4463,7 +4484,7 @@ function openRepairModal(editId){
   if(rvs){
     if(editingRepairId){ rvw.style.display='none'; }
     else{
-      rvs.innerHTML=data.vehicles.map(v=>`<option value="${v.id}">${escapeHtml(v.name)}</option>`).join('');
+      rvs.innerHTML=data.vehicles.map(v=>`<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)}</option>`).join('');
       rvs.value=repairVehicleId||(data.vehicles[0]&&data.vehicles[0].id)||'';
       rvw.style.display=data.vehicles.length>1?'':'none';
     }
@@ -4506,7 +4527,7 @@ function renderCatList(){
   wrap.innerHTML=data.categories.map(c=>`<div class="cat-edit">
     <span class="cn">${escapeHtml(c.name)}</span>
     <input class="cbud" type="number" min="0" inputmode="decimal" value="${c.budget||''}" placeholder="төсөв"
-      aria-label="${escapeHtml(c.name)} — сарын төсөв" onchange="setCategoryBudget('${c.id}',this.value)">
+      aria-label="${escapeHtml(c.name)} — сарын төсөв" onchange="setCategoryBudget('${jsq(c.id)}',this.value)">
     <button type="button" class="ic" onclick="deleteCategory('${jsq(c.id)}')" aria-label="${escapeHtml(c.name)} устгах"><i class="ti ti-trash"></i></button>
   </div>`).join('');
 }
@@ -4622,7 +4643,7 @@ function renderVariable(){
       <div class="vx-icon"><i class="ti ti-shopping-cart"></i></div>
       <button type="button" class="vx-main" onclick="openVariableModal('${jsq(v.id)}')" aria-label="Зардал засах">
         <div class="vx-name">${escapeHtml(catName(v.categoryId))}${v.note?' — '+escapeHtml(v.note):''}${v.memberId?`<span class="mem-chip"><i class="ti ti-user"></i>${escapeHtml(memberName(v.memberId))}</span>`:''}${v.recurringId?'<span class="rc-auto"><i class="ti ti-repeat"></i>авто</span>':''}</div>
-        <div class="vx-sub num">${v.date}</div>
+        <div class="vx-sub num">${escapeHtml(v.date)}</div>
       </button>
       <span class="vx-amt">${fmt(v.amount)}₮</span>
     </div>`;
@@ -4661,10 +4682,10 @@ function openVariableModal(editId){
   if(data.categories.length===0){ toast('Эхлээд ангилал нэмнэ үү'); openCategoryModal(); return; }
   editingVariableId=editId||null;
   const sel=document.getElementById('vx-cat');
-  sel.innerHTML=data.categories.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+  sel.innerHTML=data.categories.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
   const msel=document.getElementById('vx-member');
   msel.innerHTML='<option value="">— бүх гэр бүл —</option>'+
-    sortedMembers().map(m=>`<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+    sortedMembers().map(m=>`<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
   const delWrap=document.getElementById('vx-delete-wrap');
   if(editingVariableId){
     const v=data.variable.find(x=>x.id===editingVariableId);
@@ -4899,7 +4920,7 @@ function renderFixed(){
         const ovr=hasMonthOverride(it, fixedMonth);
         const amtCell = `<input class="fx-amt-input num${ovr?' ovr':''}" type="number" min="0" inputmode="decimal"
             value="${amt||''}" placeholder="0" aria-label="${escapeHtml(it.name)} — энэ сарын дүн"
-            title="${ovr?'Энэ сард анхдагчаас өөр дүн':''}" onchange="setMonthAmount('${it.id}',this.value)">`;
+            title="${ovr?'Энэ сард анхдагчаас өөр дүн':''}" onchange="setMonthAmount('${jsq(it.id)}',this.value)">`;
         return `<div class="fx-row">
           <div class="fx-icon"><i class="ti ti-${it.type==='helbelzeh'?'droplet':'file-invoice'}"></i></div>
           <button type="button" class="fx-main" onclick="openFixedModal('${jsq(it.id)}')" aria-label="Зардлын зүйл засах: ${escapeHtml(it.name)}">
@@ -5635,13 +5656,13 @@ function runSearch(){
   const is=t=>T==='all'||T===t;
   if(is('variable')) data.variable.forEach(v=>{
     if(matchText(q,[catName(v.categoryId),v.note||'',memberName(v.memberId)]) && matchDate(v.date,dFrom,dTo))
-      res.push({icon:'ti-basket',bg:'var(--m-variable-bg)',ic:'var(--m-variable)',label:catName(v.categoryId),sub:v.note||'',meta:v.date,badge:memberName(v.memberId),ac:'var(--danger)',amt:'-'+fmt(v.amount)+'₮',click:`openVariableModal('${v.id}')`,tl:'Хувьсах',sd:v.date}); });
+      res.push({icon:'ti-basket',bg:'var(--m-variable-bg)',ic:'var(--m-variable)',label:catName(v.categoryId),sub:v.note||'',meta:v.date,badge:memberName(v.memberId),ac:'var(--danger)',amt:'-'+fmt(v.amount)+'₮',click:`openVariableModal('${jsq(v.id)}')`,tl:'Хувьсах',sd:v.date}); });
   if(is('income')) data.income.forEach(i=>{
     if(matchText(q,[i.type||'',i.note||'']) && matchDate(i.date,dFrom,dTo))
-      res.push({icon:'ti-coin',bg:'var(--m-income-bg)',ic:'var(--m-income)',label:i.type||'Орлого',sub:i.note||'',meta:i.date,badge:'',ac:'var(--success)',amt:'+'+fmt(i.amount)+'₮',click:`openIncomeModal('${i.id}')`,tl:'Орлого',sd:i.date}); });
+      res.push({icon:'ti-coin',bg:'var(--m-income-bg)',ic:'var(--m-income)',label:i.type||'Орлого',sub:i.note||'',meta:i.date,badge:'',ac:'var(--success)',amt:'+'+fmt(i.amount)+'₮',click:`openIncomeModal('${jsq(i.id)}')`,tl:'Орлого',sd:i.date}); });
   if(is('fixed')) data.fixedItems.filter(f=>!f.archived).forEach(f=>{
     if(matchText(q,[f.name||'',f.note||'']))
-      res.push({icon:'ti-receipt',bg:'var(--m-fixed-bg)',ic:'var(--m-fixed)',label:f.name,sub:f.note||'',meta:'',badge:'',ac:'var(--text)',amt:fmt(f.amount)+'₮',click:`openFixedModal('${f.id}')`,tl:'Тогтмол',sd:''}); });
+      res.push({icon:'ti-receipt',bg:'var(--m-fixed-bg)',ic:'var(--m-fixed)',label:f.name,sub:f.note||'',meta:'',badge:'',ac:'var(--text)',amt:fmt(f.amount)+'₮',click:`openFixedModal('${jsq(f.id)}')`,tl:'Тогтмол',sd:''}); });
   if(is('vehicle')){
     data.vehicles.forEach(vh=>{ if(matchText(q,[vh.plate||'',vh.name||'']))
       res.push({icon:'ti-car',bg:'var(--m-vehicle-bg)',ic:'var(--m-vehicle)',label:vh.name||vh.plate,sub:vh.plate||'',meta:'',badge:'',ac:'var(--text)',amt:'',click:`showView('vehicles')`,tl:'Машин',sd:''}); });
@@ -5650,10 +5671,10 @@ function runSearch(){
         res.push({icon:'ti-tool',bg:'var(--m-vehicle-bg)',ic:'var(--m-vehicle)',label:r.desc||'Засвар',sub:vn,meta:r.date,badge:'',ac:'var(--danger)',amt:r.amount?fmt(r.amount)+'₮':'',click:`showView('vehicles')`,tl:'Засвар',sd:r.date}); });
     data.vehObligations.forEach(o=>{ const vh=data.vehicles.find(x=>x.id===o.vehicleId), vn=vh?(vh.name||vh.plate):'';
       if(matchText(q,[o.type||'',o.note||'',vn]) && matchDate(o.dueDate,dFrom,dTo))
-        res.push({icon:'ti-file-invoice',bg:'var(--m-vehicle-bg)',ic:'var(--m-vehicle)',label:o.type,sub:vn,meta:o.dueDate||'',badge:o.paid?'✓ төлсөн':'',ac:'var(--text)',amt:o.amount?fmt(o.amount)+'₮':'',click:`openObligModal('${o.vehicleId}','${o.id}')`,tl:'Үүрэг',sd:o.dueDate||''}); });
+        res.push({icon:'ti-file-invoice',bg:'var(--m-vehicle-bg)',ic:'var(--m-vehicle)',label:o.type,sub:vn,meta:o.dueDate||'',badge:o.paid?'✓ төлсөн':'',ac:'var(--text)',amt:o.amount?fmt(o.amount)+'₮':'',click:`openObligModal('${jsq(o.vehicleId)}','${jsq(o.id)}')`,tl:'Үүрэг',sd:o.dueDate||''}); });
     data.vehFines.forEach(f=>{ const vh=data.vehicles.find(x=>x.id===f.vehicleId), vn=vh?(vh.name||vh.plate):'';
       if(matchText(q,[vn,'торгууль']) && matchDate(f.date,dFrom,dTo))
-        res.push({icon:'ti-alert-triangle',bg:'var(--danger-bg)',ic:'var(--danger)',label:'Торгууль',sub:vn,meta:f.date||'',badge:f.paid?'✓ төлсөн':'⚠ төлөөгүй',ac:'var(--danger)',amt:fmt(f.amount)+'₮',click:`openFineModal('${f.vehicleId}','${f.id}')`,tl:'Торгууль',sd:f.date||''}); });
+        res.push({icon:'ti-alert-triangle',bg:'var(--danger-bg)',ic:'var(--danger)',label:'Торгууль',sub:vn,meta:f.date||'',badge:f.paid?'✓ төлсөн':'⚠ төлөөгүй',ac:'var(--danger)',amt:fmt(f.amount)+'₮',click:`openFineModal('${jsq(f.vehicleId)}','${jsq(f.id)}')`,tl:'Торгууль',sd:f.date||''}); });
   }
   if(is('med')) data.meds.forEach(m=>{
     if(matchText(q,[m.name||'',m.category||'',memberName(m.memberId)]))
@@ -5661,7 +5682,7 @@ function runSearch(){
   if(is('reminder')) data.reminders.forEach(rm=>{
     if(matchText(q,[rm.title||'',rm.note||'']) && matchDate(rm.date,dFrom,dTo)){
       const over=rm.date && rm.date<todayLocal();
-      res.push({icon:'ti-bell',bg:over?'var(--danger-bg)':'var(--m-remind-bg)',ic:over?'var(--danger)':'var(--m-remind)',label:rm.title,sub:rm.note||'',meta:rm.date||'',badge:over?'⚠ хугацаа хэтэрсэн':'',ac:'var(--text)',amt:'',click:`openReminderModal('${rm.id}')`,tl:'Сануулга',sd:rm.date||''}); }
+      res.push({icon:'ti-bell',bg:over?'var(--danger-bg)':'var(--m-remind-bg)',ic:over?'var(--danger)':'var(--m-remind)',label:rm.title,sub:rm.note||'',meta:rm.date||'',badge:over?'⚠ хугацаа хэтэрсэн':'',ac:'var(--text)',amt:'',click:`openReminderModal('${jsq(rm.id)}')`,tl:'Сануулга',sd:rm.date||''}); }
   });
   res.sort((a,b)=>{ if(!a.sd&&!b.sd)return 0; if(!a.sd)return 1; if(!b.sd)return -1; return b.sd.localeCompare(a.sd); });
   if(!res.length){
@@ -5674,7 +5695,7 @@ function runSearch(){
     `<div class="vx-main" style="flex:1;min-width:0"><div class="vx-name">${escapeHtml(r.label)}`+
     `${r.sub?`<span style="color:var(--text-2);font-weight:400"> — ${escapeHtml(r.sub)}</span>`:''}`+
     `<span class="sr-tag">${r.tl}</span>${r.badge?`<span class="mem-chip">${escapeHtml(r.badge)}</span>`:''}</div>`+
-    `${r.meta?`<div class="vx-sub num">${r.meta}</div>`:''}</div>`+
+    `${r.meta?`<div class="vx-sub num">${escapeHtml(r.meta)}</div>`:''}</div>`+
     `${r.amt?`<span class="vx-amt num" style="color:${r.ac}">${r.amt}</span>`:''}</div>`).join('');
 }
 
